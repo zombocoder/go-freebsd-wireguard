@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+
+jobs:
+  lint:
+    # Formatting and go.mod tidiness. The library is FreeBSD-only, so building
+    # and testing happen in the FreeBSD job below.
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      - name: Check formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "::error::These files are not gofmt-formatted (run 'gofmt -w .'):"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Check go.mod is tidy
+        run: go mod tidy -diff
+
+  freebsd:
+    # if_wg needs a FreeBSD kernel, so the library is built and tested inside
+    # FreeBSD VMs running under QEMU on the Linux runner. The native and e2e
+    # tests run as root and create and remove their own wg interfaces (wgt*)
+    # and a throwaway VNET jail; the VM is discarded afterwards.
+    name: FreeBSD ${{ matrix.release }}
+    runs-on: ubuntu-latest
+    # A normal run takes a few minutes; occasionally the VM hangs while
+    # booting under nested virtualization. Fail fast so the job can be re-run.
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # 14.4+ is required: WGALLOWEDIP_REMOVE_ME is missing from the
+        # if_wg headers of 14.1-14.3.
+        release: ["14.5", "15.1"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build and test in FreeBSD VM
+        uses: vmactions/freebsd-vm@v1.5.9
+        with:
+          release: ${{ matrix.release }}
+          copyback: false
+          cache-after-prepare: true
+          prepare: |
+            ASSUME_ALWAYS_YES=yes pkg install -y go
+          run: |
+            set -e
+            export GOFLAGS=-buildvcs=false
+            freebsd-version -ku
+            go version
+            go vet ./...
+            go vet -tags=e2e ./tests/e2e/...
+            go build ./...
+            go build ./examples/...
+            go test -count=1 -v ./...
+            go test -race -exec "proccontrol -m aslr -s disable" -count=1 ./...
+            WG_E2E=1 go test -count=1 -v ./internal/native/
+            go test -count=1 -p 1 -v -tags=e2e ./tests/e2e/...

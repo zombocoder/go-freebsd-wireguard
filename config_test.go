@@ -3,6 +3,8 @@ package wireguard
 import (
 	"errors"
 	"net/netip"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -223,5 +225,38 @@ func TestSecretsPermission(t *testing.T) {
 
 	if s, err := secretsFromNative(&native.DeviceData{}); err != nil || !s.PrivateKey.IsZero() || len(s.PresharedKeys) != 0 {
 		t.Errorf("empty device: %+v, %v", s, err)
+	}
+}
+
+func TestDuplicatePeerPublicKey(t *testing.T) {
+	c := Config{Peers: []PeerConfig{{PublicKey: testKey(1)}, {PublicKey: testKey(2)}, {PublicKey: testKey(1), Remove: true}}}
+	_, err := c.toNative()
+	if !errors.Is(err, ErrInvalidConfig) {
+		t.Fatalf("err = %v, want ErrInvalidConfig", err)
+	}
+	if msg := err.Error(); !strings.Contains(msg, "Peers[2]") || !strings.Contains(msg, "Peers[0]") {
+		t.Errorf("error %q does not name both indexes", msg)
+	}
+	if _, err := (Config{Peers: []PeerConfig{{PublicKey: testKey(1)}, {PublicKey: testKey(2)}}}).toNative(); err != nil {
+		t.Errorf("distinct keys: %v", err)
+	}
+}
+
+func TestDedupPrefixes(t *testing.T) {
+	p, err := PeerConfig{
+		PublicKey:        testKey(1),
+		AllowedIPs:       []netip.Prefix{pfx("10.0.0.0/24"), pfx("10.0.0.9/24"), pfx("fd00::/64"), pfx("10.0.0.0/24"), pfx("fd00::1/64")},
+		RemoveAllowedIPs: []netip.Prefix{pfx("10.1.0.0/16"), pfx("10.1.2.3/16")},
+	}.toNative()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []native.AllowedIP{
+		{Prefix: pfx("10.0.0.0/24")},
+		{Prefix: pfx("fd00::/64")},
+		{Prefix: pfx("10.1.0.0/16"), Remove: true},
+	}
+	if !slices.Equal(p.AllowedIPs, want) {
+		t.Errorf("got %v, want %v", p.AllowedIPs, want)
 	}
 }

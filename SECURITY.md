@@ -39,5 +39,22 @@ matters most. Of particular interest are:
   (keys, endpoints, allowed IPs, keepalive);
 - memory-safety bugs in the cgo layer (`internal/native`).
 
+## Known limitations
+
+- **libnv allocation failures.** Key material passed to or read from the
+  kernel goes through `libnv` nvlists. The library zeroes every nvlist value
+  and packed buffer it owns before freeing it, but if `libnv` itself runs out
+  of memory inside `nvlist_move_*` or `nvlist_pack`, or `nvlist_unpack` fails
+  on a malformed or truncated reply (or on ENOMEM), it frees its own partial
+  copies of binary values without zeroing them. This cannot be fixed from
+  outside `libnv`.
+- **Secrets in Go memory.** `Secrets()` necessarily returns the private and
+  preshared keys in Go memory (`Key` values). Go does not zero memory when it
+  is freed and may copy values (stack growth, garbage collection), so these
+  keys can remain in the process's memory after use. Call `Secrets()` only
+  when the keys are needed. The same applies to keys you pass in to
+  `Configure` and `AddPeer` (your `Key` values and the library's copies of
+  them). `Info`, `Peers` and `Stats` never copy keys out of the C layer.
+
 Bugs in the FreeBSD WireGuard driver itself should be reported to the
 [FreeBSD security team](https://www.freebsd.org/security/).

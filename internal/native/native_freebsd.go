@@ -6,6 +6,7 @@ package native
 #cgo LDFLAGS: -lnv
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <netinet/in.h>
 #include "bridge.h"
 */
@@ -219,8 +220,11 @@ func getSockaddr(ss *C.struct_sockaddr_storage) (netip.AddrPort, bool) {
 }
 
 // Get reads the configuration of ifname with SIOCGWG (size probe, retried on
-// ENOSPC). Private and preshared keys are present only for privileged callers.
-func Get(ifname string) (*DeviceData, error) {
+// ENOSPC). With withSecrets false the private and preshared keys are never
+// copied out of C memory: PrivateKey and every PresharedKey are nil. With
+// withSecrets true they are present only for privileged callers (the kernel
+// omits them otherwise).
+func Get(ifname string, withSecrets bool) (*DeviceData, error) {
 	name, err := cName(ifname)
 	if err != nil {
 		return nil, err
@@ -228,7 +232,26 @@ func Get(ifname string) (*DeviceData, error) {
 	defer C.free(unsafe.Pointer(name))
 
 	var cd *C.struct_wgb_device
-	if rc := C.wgb_get(name, &cd); rc != 0 {
+	if rc := C.wgb_get(name, cBool(withSecrets), &cd); rc != 0 {
+		return nil, syscall.Errno(rc)
+	}
+	defer C.wgb_free(cd)
+	return convertDevice(cd), nil
+}
+
+// decode parses a packed SIOCGWG reply as Get does; used by tests to feed
+// replies the kernel would never produce.
+func decode(packed []byte, withSecrets bool) (*DeviceData, error) {
+	if len(packed) == 0 {
+		return nil, syscall.EBADMSG
+	}
+	buf := C.CBytes(packed)
+	defer func() {
+		C.explicit_bzero(buf, C.size_t(len(packed)))
+		C.free(buf)
+	}()
+	var cd *C.struct_wgb_device
+	if rc := C.wgb_decode(buf, C.size_t(len(packed)), cBool(withSecrets), &cd); rc != 0 {
 		return nil, syscall.Errno(rc)
 	}
 	defer C.wgb_free(cd)

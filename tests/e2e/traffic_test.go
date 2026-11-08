@@ -7,7 +7,9 @@
 //
 //	host vnet                               jail vnet (throwaway, Path "/")
 //	  wgA 10.99.0.1/24                        wgB 10.99.0.2/24
-//	  UDP 127.0.0.1:51930  <-- lo0 -->  UDP 127.0.0.1:51931 (socket stays in host vnet)
+//	  UDP 127.0.0.1:portA  <-- lo0 -->  UDP 127.0.0.1:portB (socket stays in host vnet)
+//
+// portA and portB are free UDP ports picked at run time.
 //
 // Both interfaces are created and fully configured (keys, listen ports, peers,
 // endpoints, allowed IPs) on the host. Side B is then moved into a VNET jail
@@ -39,8 +41,15 @@ func TestHandshakeAndTraffic(t *testing.T) {
 	a := newDevice(t)
 	b := newDevice(t)
 	privA, privB := mustKey(t), mustKey(t)
-	epA := netip.MustParseAddrPort("127.0.0.1:51930")
-	epB := netip.MustParseAddrPort("127.0.0.1:51931")
+	lo := netip.MustParseAddr("127.0.0.1")
+	epA := netip.AddrPortFrom(lo, freeUDPPort(t))
+	epB := netip.AddrPortFrom(lo, freeUDPPort(t))
+	for i := 0; epA == epB && i < 10; i++ {
+		epB = netip.AddrPortFrom(lo, freeUDPPort(t))
+	}
+	if epA == epB {
+		t.Fatalf("got the same free port repeatedly: %v", epA)
+	}
 
 	if err := a.Configure(wireguard.Config{
 		PrivateKey: &privA,
@@ -70,14 +79,22 @@ func TestHandshakeAndTraffic(t *testing.T) {
 	if err != nil {
 		t.Fatalf("jail.Create: %v", err)
 	}
-	t.Cleanup(func() { _ = jail.Remove(jailName) })
+	t.Cleanup(func() {
+		if err := jail.Remove(jailName); err != nil {
+			t.Logf("cleanup: jail.Remove(%s): %v", jailName, err)
+		}
+	})
 
 	if err := ifc.MoveToVNET(b.Name(), int(jid)); err != nil {
 		t.Fatalf("MoveToVNET(%s): %v", b.Name(), err)
 	}
 	// Runs before jail.Remove and the Destroy cleanups (LIFO), so B is back
 	// on the host when newDevice's cleanup destroys it.
-	t.Cleanup(func() { _ = ifc.ReclaimFromVNET(b.Name(), int(jid)) })
+	t.Cleanup(func() {
+		if err := ifc.ReclaimFromVNET(b.Name(), int(jid)); err != nil {
+			t.Logf("cleanup: ReclaimFromVNET(%s): %v", b.Name(), err)
+		}
+	})
 
 	if out, err := jailexec.Output(jailName, "/sbin/ifconfig", b.Name(), "inet", "10.99.0.2/24", "up"); err != nil {
 		t.Fatalf("jail ifconfig %s: %v\n%s", b.Name(), err, out)
@@ -106,8 +123,10 @@ func TestHandshakeAndTraffic(t *testing.T) {
 		t.Fatalf("Stats = %+v, want 1 peer", stats)
 	}
 	s := stats[0]
-	if age := time.Since(s.LastHandshake); s.LastHandshake.IsZero() || age < 0 || age > 30*time.Second {
-		t.Errorf("LastHandshake = %v (age %v), want within 30s of now", s.LastHandshake, age)
+	// Tolerate the handshake time being up to 2s in the future (clock skew
+	// between the kernel's timestamp and time.Now).
+	if age := time.Since(s.LastHandshake); s.LastHandshake.IsZero() || age < -2*time.Second || age > 30*time.Second {
+		t.Errorf("LastHandshake = %v (age %v), want within -2s..30s of now", s.LastHandshake, age)
 	}
 	if s.RxBytes == 0 || s.TxBytes == 0 {
 		t.Errorf("RxBytes = %d, TxBytes = %d, want both > 0", s.RxBytes, s.TxBytes)

@@ -73,9 +73,11 @@ func probe(name string) error {
 }
 
 func (localBackend) set(name string, d *native.DeviceData) error { return native.Set(name, d) }
-func (localBackend) get(name string) (*native.DeviceData, error) { return native.Get(name) }
-func (localBackend) setUp(name string, up bool) error            { return toErrno(ifc.SetUp(name, up)) }
-func (localBackend) setMTU(name string, mtu int) error           { return toErrno(ifc.SetMTU(name, mtu)) }
+func (localBackend) get(name string, withSecrets bool) (*native.DeviceData, error) {
+	return native.Get(name, withSecrets)
+}
+func (localBackend) setUp(name string, up bool) error  { return toErrno(ifc.SetUp(name, up)) }
+func (localBackend) setMTU(name string, mtu int) error { return toErrno(ifc.SetMTU(name, mtu)) }
 
 // destroy refuses to remove an interface that is not (or no longer) wg(4),
 // e.g. one that took over the name of a wg interface destroyed elsewhere.
@@ -93,6 +95,10 @@ func (localBackend) tunnelFIB(name string) (int, error) { return native.TunnelFI
 
 // Create creates a WireGuard interface. A name of the form wgN is created
 // directly; any other name is created as a wg clone and renamed.
+//
+// The check that name is free and the creation are separate kernel calls: if
+// another process creates the same name in between, the kernel's EEXIST is
+// returned, which also matches ErrExists.
 func Create(name string) (*Device, error) {
 	if name == "" || len(name) >= ifNameSize {
 		return nil, &OpError{Op: "create", Iface: name, Err: ErrInvalidConfig}
@@ -155,6 +161,10 @@ func List() ([]string, error) {
 
 // Destroy removes the named WireGuard interface. An interface that is not
 // wg(4) is left alone and ErrNotWireGuard is returned.
+//
+// The WireGuard check and the destroy are two kernel calls (the kernel has no
+// "destroy only if wg(4)"): an interface destroyed and replaced under the
+// same name by another process between the two calls is not detected.
 func Destroy(name string) error {
 	if err := (localBackend{}).destroy(name); err != nil {
 		return &OpError{Op: "destroy", Iface: name, Err: err}

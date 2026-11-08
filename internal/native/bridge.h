@@ -50,7 +50,16 @@ struct wgb_device {
 };
 
 int wgb_set(const char *ifname, const struct wgb_device *d);
-int wgb_get(const char *ifname, struct wgb_device **out);
+/*
+ * Reads the configuration of ifname. With with_secrets == 0 the private and
+ * preshared keys are validated but never copied into *out (has_privkey and
+ * every has_psk stay 0), so callers that only monitor never hold them.
+ */
+int wgb_get(const char *ifname, int with_secrets, struct wgb_device **out);
+/* Unpacks and validates a SIOCGWG reply (used by wgb_get; exposed for tests).
+ * Malformed replies yield EBADMSG. */
+int wgb_decode(const void *buf, size_t len, int with_secrets,
+    struct wgb_device **out);
 /* SIOCGWG size probe only (wgd_size == 0): nothing is copied out. Returns 0
  * for a wg(4) interface, otherwise the kernel's errno. */
 int wgb_probe(const char *ifname);

@@ -3,11 +3,12 @@
 // peer adds, updates or removes a peer on an existing WireGuard interface.
 // Run as root.
 //
-//	peer -iface wg0 -pubkey <base64> -allowed 10.0.0.2/32 -endpoint 192.0.2.1:51820 -keepalive 25
+//	peer -iface wg0 -pubkey <base64> -allowed 10.0.0.2/32 -endpoint 192.0.2.1:51820 -keepalive 25s
 //	peer -iface wg0 -pubkey <base64> -remove
 //
 // -allowed replaces the peer's allowed IPs (ReplaceAllowedIPs); it does not
-// add to the existing set.
+// add to the existing set. Flags that are not given leave the peer's current
+// value alone; -keepalive 0 explicitly disables persistent keepalive.
 package main
 
 import (
@@ -24,9 +25,11 @@ func main() {
 	pubkey := flag.String("pubkey", "", "peer public key (base64)")
 	allowed := flag.String("allowed", "", "comma-separated allowed IPs (CIDR); replaces the peer's whole allowed-IP set")
 	endpoint := flag.String("endpoint", "", "peer endpoint host:port (IP address)")
-	keepalive := flag.Duration("keepalive", 0, "persistent keepalive, whole seconds (e.g. 25s)")
+	keepalive := flag.Duration("keepalive", 0, "persistent keepalive, whole seconds (e.g. 25s); 0 disables it; unchanged if not given")
 	remove := flag.Bool("remove", false, "remove the peer")
 	flag.Parse()
+	set := map[string]bool{}
+	flag.Visit(func(f *flag.Flag) { set[f.Name] = true })
 
 	pub, err := wireguard.ParseKey(*pubkey)
 	if err != nil {
@@ -64,7 +67,7 @@ func main() {
 		}
 		pc.Endpoint = &ap
 	}
-	if *keepalive != 0 {
+	if set["keepalive"] {
 		pc.PersistentKeepaliveInterval = keepalive
 	}
 	if err := dev.AddPeer(pc); err != nil {

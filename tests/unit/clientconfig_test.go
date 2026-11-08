@@ -132,11 +132,57 @@ func TestClientConfigInvalid(t *testing.T) {
 		"invalid dns":        func(c *wireguard.ClientConfig) { c.Interface.DNS = []netip.Addr{{}} },
 		"dns search newline": func(c *wireguard.ClientConfig) { c.Interface.DNSSearch = []string{"a\nb"} },
 		"negative mtu":       func(c *wireguard.ClientConfig) { c.Interface.MTU = -1 },
+		"mtu too small":      func(c *wireguard.ClientConfig) { c.Interface.MTU = 100 },
+		"mtu too big":        func(c *wireguard.ClientConfig) { c.Interface.MTU = 70000 },
+		"dns zone injection": func(c *wireguard.ClientConfig) {
+			c.Interface.DNS = []netip.Addr{netip.MustParseAddr("fe80::1").WithZone("x\nPostUp = id")}
+		},
+		"dns zone":       func(c *wireguard.ClientConfig) { c.Interface.DNS = []netip.Addr{netip.MustParseAddr("fe80::1%em0")} },
+		"duplicate peer": func(c *wireguard.ClientConfig) { c.Peers = append(c.Peers, c.Peers[0]) },
+		"peer is self":   func(c *wireguard.ClientConfig) { c.Peers[0].PublicKey = c.Interface.PrivateKey.PublicKey() },
+		"port with sign": func(c *wireguard.ClientConfig) { c.Peers[0].Endpoint = "host:+80" },
+		"port leading 0": func(c *wireguard.ClientConfig) { c.Peers[0].Endpoint = "host:0080" },
+		"endpoint hash":  func(c *wireguard.ClientConfig) { c.Peers[0].Endpoint = "ho#st:51820" },
+		"endpoint comma": func(c *wireguard.ClientConfig) { c.Peers[0].Endpoint = "a,b:51820" },
+		"bare ipv6":      func(c *wireguard.ClientConfig) { c.Peers[0].Endpoint = "2001:db8::1:51820" },
+		"empty host":     func(c *wireguard.ClientConfig) { c.Peers[0].Endpoint = ":51820" },
 	} {
 		c := validClientConfig(t)
 		mutate(&c)
 		if _, err := c.MarshalText(); !errors.Is(err, wireguard.ErrInvalidConfig) {
 			t.Errorf("%s: err = %v, want ErrInvalidConfig", name, err)
+		}
+	}
+}
+
+func TestClientConfigEndpointForms(t *testing.T) {
+	for _, ep := range []string{
+		"192.168.88.50:51820",
+		"vpn.example.com:51820",
+		"[2001:db8::1]:51820",
+		"[fe80::1%en0]:51820",
+		"host:1",
+		"host:65535",
+	} {
+		c := validClientConfig(t)
+		c.Peers[0].Endpoint = ep
+		got, err := c.MarshalText()
+		if err != nil {
+			t.Errorf("Endpoint %q: %v", ep, err)
+			continue
+		}
+		if !strings.Contains(string(got), "Endpoint = "+ep+"\n") {
+			t.Errorf("Endpoint %q not rendered:\n%s", ep, got)
+		}
+	}
+}
+
+func TestClientConfigMTUBounds(t *testing.T) {
+	for _, mtu := range []int{576, 1420, 65535} {
+		c := validClientConfig(t)
+		c.Interface.MTU = mtu
+		if _, err := c.MarshalText(); err != nil {
+			t.Errorf("MTU %d: %v", mtu, err)
 		}
 	}
 }

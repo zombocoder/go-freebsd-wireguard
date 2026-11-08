@@ -27,6 +27,7 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -42,8 +43,8 @@ func main() {
 	subnet := flag.String("subnet", "10.8.0.0/24", "tunnel subnet: server gets .1, client gets .2")
 	endpoint := flag.String("endpoint", "", "host:port the client connects to (default: address of the default-route interface and -port)")
 	dns := flag.String("dns", "1.1.1.1", "DNS server for the client (empty: none)")
-	allowed := flag.String("allowed", "0.0.0.0/0", "AllowedIPs for the client, i.e. what it sends through the tunnel")
-	out := flag.String("out", "", "also write the client config to this file (mode 0600)")
+	allowed := flag.String("allowed", "0.0.0.0/0", "comma-separated AllowedIPs for the client, i.e. what it sends through the tunnel")
+	out := flag.String("out", "", "also write the client config to this file (replaced, mode 0600, owned by root)")
 	keep := flag.Bool("keep", false, "keep the interface when exiting")
 	flag.Parse()
 
@@ -57,22 +58,62 @@ func main() {
 	sub = sub.Masked()
 	serverIP := sub.Addr().Next()
 	clientIP := serverIP.Next()
-	allowedPfx, err := netip.ParsePrefix(*allowed)
-	if err != nil {
-		log.Fatalf("-allowed: %v", err)
+	var allowedPfx []netip.Prefix
+	for _, s := range strings.Split(*allowed, ",") {
+		p, err := netip.ParsePrefix(strings.TrimSpace(s))
+		if err != nil {
+			log.Fatalf("-allowed: %v", err)
+		}
+		allowedPfx = append(allowedPfx, p)
 	}
 
-	uplink, uplinkIP, err := defaultRouteInterface()
-	if err != nil {
-		log.Fatalf("find default-route interface: %v", err)
-	}
+	uplink, uplinkIP, routeErr := defaultRouteInterface()
 	if *endpoint == "" {
+		if routeErr != nil {
+			log.Fatalf("find default-route interface (or pass -endpoint): %v", routeErr)
+		}
 		*endpoint = netip.AddrPortFrom(uplinkIP, uint16(*port)).String()
+	}
+	if routeErr != nil {
+		uplink = "<uplink>"
 	}
 
 	serverKey := must(wireguard.GeneratePrivateKey())
 	clientKey := must(wireguard.GeneratePrivateKey())
 	psk := must(wireguard.GeneratePresharedKey())
+
+	// Build and validate the client config before touching the kernel, so
+	// bad flags never leave a half-configured interface behind.
+	keepalive := 25 * time.Second
+	cc := wireguard.ClientConfig{
+		Interface: wireguard.ClientInterface{
+			PrivateKey: clientKey,
+			Addresses:  []netip.Prefix{netip.PrefixFrom(clientIP, 32)},
+		},
+		Peers: []wireguard.ClientPeer{{
+			PublicKey:           serverKey.PublicKey(),
+			PresharedKey:        &psk,
+			AllowedIPs:          allowedPfx,
+			PersistentKeepalive: &keepalive,
+			Endpoint:            *endpoint,
+		}},
+	}
+	if *dns != "" {
+		a, err := netip.ParseAddr(*dns)
+		if err != nil {
+			log.Fatalf("-dns: %v", err)
+		}
+		cc.Interface.DNS = []netip.Addr{a}
+	}
+	conf, err := cc.MarshalText()
+	if err != nil {
+		log.Fatalf("client config: %v", err)
+	}
+
+	// Register before Create so Ctrl-C or a closed ssh session during setup
+	// still destroys the interface.
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 
 	dev, err := wireguard.Create(*iface)
 	if err != nil {
@@ -110,33 +151,14 @@ func main() {
 		fail("up: %v", err)
 	}
 
-	keepalive := 25 * time.Second
-	cc := wireguard.ClientConfig{
-		Interface: wireguard.ClientInterface{
-			PrivateKey: clientKey,
-			Addresses:  []netip.Prefix{netip.PrefixFrom(clientIP, 32)},
-		},
-		Peers: []wireguard.ClientPeer{{
-			PublicKey:           serverKey.PublicKey(),
-			PresharedKey:        &psk,
-			AllowedIPs:          []netip.Prefix{allowedPfx},
-			PersistentKeepalive: &keepalive,
-			Endpoint:            *endpoint,
-		}},
-	}
-	if *dns != "" {
-		a, err := netip.ParseAddr(*dns)
-		if err != nil {
-			fail("-dns: %v", err)
-		}
-		cc.Interface.DNS = []netip.Addr{a}
-	}
-	conf, err := cc.MarshalText()
-	if err != nil {
-		fail("client config: %v", err)
+	select {
+	case <-sig:
+		cleanup()
+		return
+	default:
 	}
 	if *out != "" {
-		if err := os.WriteFile(*out, conf, 0o600); err != nil {
+		if err := writeSecretFile(*out, conf); err != nil {
 			fail("write %s: %v", *out, err)
 		}
 	}
@@ -148,13 +170,19 @@ func main() {
 	if *out != "" {
 		fmt.Printf("written to %s\n", *out)
 	}
-	if !sub.Contains(allowedPfx.Addr()) || allowedPfx.Bits() < sub.Bits() {
-		printNATHelp(sub, uplink)
+	needNAT := false
+	for _, p := range allowedPfx {
+		if !p.Addr().Is4() {
+			fmt.Printf("\nnote: this example only gives the client IPv4; %s needs IPv6 on %s and NAT66/routing set up by you\n", p, dev.Name())
+		} else if !sub.Contains(p.Addr()) || p.Bits() < sub.Bits() {
+			needNAT = true
+		}
+	}
+	if needNAT {
+		printNATHelp(sub, uplink, lp)
 	}
 	fmt.Printf("from the client try: ping %s\nCtrl-C to stop\n", serverIP)
 
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
 	for {
@@ -172,7 +200,7 @@ func main() {
 // printNATHelp explains what the user has to set up so that client traffic
 // beyond the tunnel subnet reaches the network. This program does not touch
 // forwarding or the firewall.
-func printNATHelp(sub netip.Prefix, uplink string) {
+func printNATHelp(sub netip.Prefix, uplink string, port uint16) {
 	fmt.Printf(`
 The client sends traffic outside %[1]s through the tunnel. For it to reach
 the network, enable IPv4 forwarding and NAT on this host, e.g. with pf:
@@ -182,10 +210,28 @@ the network, enable IPv4 forwarding and NAT on this host, e.g. with pf:
   kldload -n pf
   pfctl -f /etc/pf.conf -e
 
-(If pf.conf already has rules, put the nat line in its translation section.
-To keep forwarding after a reboot: sysrc gateway_enable=YES pf_enable=YES.)
+(If pf.conf already has rules, put the nat line in its translation section
+and make sure UDP port %[3]d is allowed in. To keep this after a reboot:
+sysrc gateway_enable=YES pf_enable=YES.)
 
-`, sub, uplink)
+`, sub, uplink, port)
+}
+
+// writeSecretFile replaces path with a new 0600 file holding data. Removing
+// first means an existing world-readable file or a symlink is never reused.
+func writeSecretFile(path string, data []byte) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 // defaultRouteInterface returns the interface of the IPv4 default route and

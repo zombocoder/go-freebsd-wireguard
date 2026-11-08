@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/zombocoder/go-freebsd-wireguard/security/advisories/new
+    about: Please report security problems privately, not as a public issue.
+  - name: Interface, address or route problems
+    url: https://github.com/zombocoder/go-freebsd-ifc/issues
+    about: Interface creation, addresses and routes are handled by go-freebsd-ifc; bugs there belong in that repository.
+  - name: FreeBSD kernel or if_wg bugs
+    url: https://bugs.freebsd.org/
+    about: Bugs in the kernel WireGuard driver or base utilities themselves belong upstream.

@@ -100,7 +100,7 @@ why. Common types are `feat`, `fix`, `docs`, `test`, `refactor`, `ci`, `chore`.
 *.go            Public API: keys, Config, ClientConfig, Device, errors
 internal/native cgo bridge: SIOCSWG/SIOCGWG with libnv, tunnel FIB ioctls
 examples/       Example programs
-tests/unit/     Unit tests (any OS)
+tests/unit/     Unit tests (FreeBSD, any user)
 tests/e2e/      E2E tests (FreeBSD, root, build tag e2e)
 ```
 

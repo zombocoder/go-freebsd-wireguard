@@ -172,9 +172,10 @@ conf, err := wireguard.ClientConfig{
 }.MarshalText()
 ```
 
-Invalid input (zero keys, no peers, an endpoint that is not `host:port`,
-fractional keepalive, anything that would break a line of the file) returns
-`ErrInvalidConfig`. The output contains the client's private key.
+Invalid input (zero keys, no peers, duplicate peers or a peer equal to the
+interface's own key, an endpoint that is not `host:port`, MTU outside
+576..65535, fractional keepalive, a zoned DNS address, anything that would
+break a line of the file) returns `ErrInvalidConfig`. The output contains the client's private key.
 
 ## API Overview
 
@@ -232,7 +233,7 @@ Private and preshared keys are only returned by `Secrets`.
 | `examples/peer` | Add/update/remove a peer (`-iface -pubkey -allowed -endpoint -keepalive -remove`) |
 | `examples/inspect` | Print a device like `wg show` (`-secrets` for keys, root only) |
 | `examples/site-to-site` | Interface, peer, tunnel address and route to the remote subnet |
-| `examples/server` | Road-warrior test server: creates `wg0`, server and client keys, `10.8.0.1/24`, adds the client and prints a client `.conf` to import (`-out client.conf`, `-allowed`, `-endpoint`, `-dns`, `-keep`); destroys the interface on Ctrl-C. It does not touch forwarding or the firewall: for a full tunnel it prints the `sysctl`/pf commands to enable NAT yourself |
+| `examples/server` | Road-warrior test server: creates `wg0`, server and client keys, `10.8.0.1/24`, adds the client and prints a client `.conf` to import (`-out client.conf`, `-allowed` with comma-separated prefixes, `-endpoint`, `-dns`, `-keep`); destroys the interface on Ctrl-C. It does not touch forwarding or the firewall: for a full tunnel it prints the `sysctl`/pf commands to enable NAT yourself |
 
 `make examples` builds them into `bin/`.
 

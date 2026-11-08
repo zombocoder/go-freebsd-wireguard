@@ -188,13 +188,14 @@ syscall.EPERM)` and `errors.Is(err, ErrPermission)` both work.
 ## 6. Internal layout
 
 ```
-wireguard.go device.go peer.go config.go key.go stats.go errors.go
+wireguard_freebsd.go device.go peer.go config.go convert.go key.go errors.go
+clientconfig.go                 // wg-quick client .conf rendering (added later)
 internal/native/                // freebsd only, cgo
   bridge.h bridge.c             // nvlist pack/unpack, ioctl calls, sockaddr conv
   ioctl_freebsd.go              // create/destroy/SIOCSWG/SIOCGWG wrappers
   nvlist_freebsd.go             // Go <-> C struct marshalling
   device_freebsd.go
-examples/{create,peer,inspect,site-to-site}/
+examples/{create,peer,inspect,site-to-site,server}/
 tests/unit/                     // pure Go: keys, config validation, encoding
 tests/e2e/                      // -tags=e2e, root on FreeBSD
 ```

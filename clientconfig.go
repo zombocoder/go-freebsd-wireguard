@@ -39,9 +39,9 @@ type ClientConfig struct {
 type ClientInterface struct {
 	PrivateKey Key
 	Addresses  []netip.Prefix // "Address"; the host part is kept (10.8.0.2/24)
-	DNS        []netip.Addr   // DNS servers
+	DNS        []netip.Addr   // DNS servers; no IPv6 zone
 	DNSSearch  []string       // search domains, written after the servers on the DNS line
-	MTU        int            // 0 = not written
+	MTU        int            // 0 = not written; otherwise 576..65535
 	ListenPort uint16         // 0 = not written (client picks a random port)
 }
 
@@ -60,8 +60,8 @@ func (c ClientConfig) MarshalText() ([]byte, error) {
 	if c.Interface.PrivateKey.IsZero() {
 		return nil, invalid("Interface.PrivateKey: zero key")
 	}
-	if c.Interface.MTU < 0 {
-		return nil, invalid("Interface.MTU: %d is negative", c.Interface.MTU)
+	if m := c.Interface.MTU; m != 0 && (m < 576 || m > 65535) {
+		return nil, invalid("Interface.MTU: %d not in 576..65535", m)
 	}
 	if len(c.Peers) == 0 {
 		return nil, invalid("Peers: at least one peer is required")
@@ -85,6 +85,11 @@ func (c ClientConfig) MarshalText() ([]byte, error) {
 		if !a.IsValid() {
 			return nil, invalid("Interface.DNS[%d]: invalid address", i)
 		}
+		// A zone is free text that String() prints verbatim; it could break
+		// out of the line (and a zoned DNS server is meaningless here).
+		if a.Zone() != "" {
+			return nil, invalid("Interface.DNS[%d]: IPv6 zone not allowed", i)
+		}
 		dns = append(dns, a.String())
 	}
 	for i, d := range c.Interface.DNSSearch {
@@ -102,21 +107,21 @@ func (c ClientConfig) MarshalText() ([]byte, error) {
 		fmt.Fprintf(&b, "ListenPort = %d\n", c.Interface.ListenPort)
 	}
 
+	self := c.Interface.PrivateKey.PublicKey()
+	seen := make(map[Key]bool, len(c.Peers))
 	for i, p := range c.Peers {
+		if p.PublicKey == self {
+			return nil, invalid("Peers[%d].PublicKey: is the interface's own public key", i)
+		}
+		if seen[p.PublicKey] {
+			return nil, invalid("Peers[%d].PublicKey: duplicate peer", i)
+		}
+		seen[p.PublicKey] = true
 		if err := writePeer(&b, p); err != nil {
 			return nil, fmt.Errorf("Peers[%d]: %w", i, err)
 		}
 	}
 	return b.Bytes(), nil
-}
-
-// String renders the configuration, or returns "" if it is invalid.
-func (c ClientConfig) String() string {
-	b, err := c.MarshalText()
-	if err != nil {
-		return ""
-	}
-	return string(b)
 }
 
 func writePeer(b *bytes.Buffer, p ClientPeer) error {
@@ -169,10 +174,25 @@ func checkEndpoint(ep string) error {
 	if err != nil || host == "" {
 		return invalid("Endpoint: %q is not host:port", ep)
 	}
-	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+	if !isPort(port) {
 		return invalid("Endpoint: invalid port in %q", ep)
 	}
 	return nil
+}
+
+// isPort reports whether s is a decimal port 1..65535 written with ASCII
+// digits only and no leading zero.
+func isPort(s string) bool {
+	if s == "" || len(s) > 5 || s[0] == '0' {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	n, _ := strconv.Atoi(s)
+	return n <= 65535
 }
 
 func hasControl(s string) bool {

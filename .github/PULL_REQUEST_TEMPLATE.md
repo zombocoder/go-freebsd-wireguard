@@ -4,7 +4,7 @@
 
 ## How it was tested
 
-<!-- CI runs everything on FreeBSD 14.5 and 15.1 VMs and builds on Linux. If you also tested locally, say how, e.g.:
+<!-- CI checks formatting on Linux and builds and tests everything on FreeBSD 14.5 and 15.1 VMs. If you also tested locally, say how, e.g.:
      doas env WG_E2E=1 go test -count=1 ./internal/native/ and doas go test -count=1 -tags=e2e ./tests/e2e/... on FreeBSD 15.1 -->
 
 ## Checklist

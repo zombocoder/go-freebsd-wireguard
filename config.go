@@ -14,7 +14,8 @@ type Config struct {
 	ListenPort   *uint16
 	UserCookie   *uint32
 	ReplacePeers bool // remove all peers not listed in Peers
-	Peers        []PeerConfig
+	// Peers to add, update or remove. Each PublicKey may appear only once.
+	Peers []PeerConfig
 }
 
 // PeerConfig is a partial peer configuration. Nil fields are left unchanged.
@@ -29,8 +30,11 @@ type PeerConfig struct {
 	Endpoint                    *netip.AddrPort
 	PersistentKeepaliveInterval *time.Duration // whole seconds, 0..65535; 0 disables
 	ReplaceAllowedIPs           bool           // replace instead of add to the existing set
-	AllowedIPs                  []netip.Prefix
-	RemoveAllowedIPs            []netip.Prefix
+	// AllowedIPs and RemoveAllowedIPs are masked to their network address;
+	// duplicates (after masking) are dropped, and a prefix may not appear in
+	// both lists.
+	AllowedIPs       []netip.Prefix
+	RemoveAllowedIPs []netip.Prefix
 }
 
 func invalid(format string, args ...any) error {
@@ -47,7 +51,12 @@ func (c Config) toNative() (*native.DeviceData, error) {
 		k := [32]byte(*c.PrivateKey)
 		d.PrivateKey = &k
 	}
+	seen := make(map[Key]int, len(c.Peers))
 	for i, pc := range c.Peers {
+		if j, dup := seen[pc.PublicKey]; dup {
+			return nil, invalid("Peers[%d]: duplicate PublicKey (same as Peers[%d])", i, j)
+		}
+		seen[pc.PublicKey] = i
 		p, err := pc.toNative()
 		if err != nil {
 			return nil, fmt.Errorf("Peers[%d]: %w", i, err)
@@ -109,9 +118,13 @@ func (p PeerConfig) toNative() (native.PeerData, error) {
 			return native.PeerData{}, invalid("AllowedIPs contains an invalid prefix")
 		}
 		pf = pf.Masked()
+		if added[pf] {
+			continue // duplicate after masking
+		}
 		added[pf] = true
 		out.AllowedIPs = append(out.AllowedIPs, native.AllowedIP{Prefix: pf})
 	}
+	removed := make(map[netip.Prefix]bool, len(p.RemoveAllowedIPs))
 	for _, pf := range p.RemoveAllowedIPs {
 		if !pf.IsValid() {
 			return native.PeerData{}, invalid("RemoveAllowedIPs contains an invalid prefix")
@@ -120,6 +133,10 @@ func (p PeerConfig) toNative() (native.PeerData, error) {
 		if added[pf] {
 			return native.PeerData{}, invalid("prefix %v is in both AllowedIPs and RemoveAllowedIPs", pf)
 		}
+		if removed[pf] {
+			continue // duplicate after masking
+		}
+		removed[pf] = true
 		out.AllowedIPs = append(out.AllowedIPs, native.AllowedIP{Prefix: pf, Remove: true})
 	}
 	return out, nil

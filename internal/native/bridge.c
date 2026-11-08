@@ -6,6 +6,7 @@
  *
  * Secrets: every buffer and nvlist value that held a private or preshared
  * key is explicit_bzero'd before it is freed, on success and error paths.
+ * wgb_get without with_secrets never copies keys into the returned struct.
  */
 #include <sys/types.h>
 #include <sys/cnv.h>
@@ -302,6 +303,11 @@ wgb_set(const char *ifname, const struct wgb_device *d)
 #define WGB_WRONG_TYPE(nvl, key, type) \
 	(nvlist_exists((nvl), (key)) && !nvlist_exists_##type((nvl), (key)))
 
+/*
+ * Validates the key-sized binary value key and, if dst is not NULL, copies it
+ * to dst and sets *has. With dst == NULL (secrets not wanted) the value is
+ * only validated and *has is left alone.
+ */
 static int
 wgb_get_key(const nvlist_t *nvl, const char *key, uint8_t dst[32], int *has)
 {
@@ -315,6 +321,8 @@ wgb_get_key(const nvlist_t *nvl, const char *key, uint8_t dst[32], int *has)
 	p = nvlist_get_binary(nvl, key, &n);
 	if (n != WG_KEY_SIZE)
 		return (EBADMSG);
+	if (dst == NULL)
+		return (0);
 	memcpy(dst, p, WG_KEY_SIZE);
 	if (has != NULL)
 		*has = 1;
@@ -373,7 +381,7 @@ wgb_parse_aip(const nvlist_t *nvl, struct wgb_aip *a)
 }
 
 static int
-wgb_parse_peer(const nvlist_t *nvl, struct wgb_peer *p)
+wgb_parse_peer(const nvlist_t *nvl, int with_secrets, struct wgb_peer *p)
 {
 	const nvlist_t *const *aips;
 	const struct sockaddr *sa;
@@ -387,7 +395,8 @@ wgb_parse_peer(const nvlist_t *nvl, struct wgb_peer *p)
 		return (err);
 	if (!has_pub)
 		return (EBADMSG);
-	if ((err = wgb_get_key(nvl, "preshared-key", p->psk, &p->has_psk)) != 0)
+	if ((err = wgb_get_key(nvl, "preshared-key",
+	    with_secrets ? p->psk : NULL, &p->has_psk)) != 0)
 		return (err);
 
 	if (WGB_WRONG_TYPE(nvl, "endpoint", binary))
@@ -397,15 +406,21 @@ wgb_parse_peer(const nvlist_t *nvl, struct wgb_peer *p)
 		if (n < offsetof(struct sockaddr, sa_data) ||
 		    n > sizeof(p->endpoint))
 			return (EBADMSG);
-		if ((sa->sa_family == AF_INET &&
-		    n != sizeof(struct sockaddr_in)) ||
-		    (sa->sa_family == AF_INET6 &&
-		    n != sizeof(struct sockaddr_in6)))
+		switch (sa->sa_family) {
+		case AF_INET:
+			if (n != sizeof(struct sockaddr_in))
+				return (EBADMSG);
+			break;
+		case AF_INET6:
+			if (n != sizeof(struct sockaddr_in6))
+				return (EBADMSG);
+			break;
+		default:
+			/* wg(4) only stores IPv4/IPv6 endpoints. */
 			return (EBADMSG);
-		if (sa->sa_family == AF_INET || sa->sa_family == AF_INET6) {
-			memcpy(&p->endpoint, sa, n);
-			p->has_endpoint = 1;
 		}
+		memcpy(&p->endpoint, sa, n);
+		p->has_endpoint = 1;
 	}
 
 	if (WGB_WRONG_TYPE(nvl, "last-handshake-time", binary))
@@ -446,7 +461,7 @@ wgb_parse_peer(const nvlist_t *nvl, struct wgb_peer *p)
 }
 
 static int
-wgb_parse_device(const nvlist_t *nvl, struct wgb_device *d)
+wgb_parse_device(const nvlist_t *nvl, int with_secrets, struct wgb_device *d)
 {
 	const nvlist_t *const *peers;
 	uint64_t num;
@@ -466,8 +481,8 @@ wgb_parse_device(const nvlist_t *nvl, struct wgb_device *d)
 	if ((err = wgb_get_key(nvl, "public-key", d->pubkey,
 	    &d->has_pubkey)) != 0)
 		return (err);
-	if ((err = wgb_get_key(nvl, "private-key", d->privkey,
-	    &d->has_privkey)) != 0)
+	if ((err = wgb_get_key(nvl, "private-key",
+	    with_secrets ? d->privkey : NULL, &d->has_privkey)) != 0)
 		return (err);
 
 	if (WGB_WRONG_TYPE(nvl, "peers", nvlist_array))
@@ -478,18 +493,17 @@ wgb_parse_device(const nvlist_t *nvl, struct wgb_device *d)
 			return (ENOMEM);
 		d->npeers = n;
 		for (i = 0; i < n; i++)
-			if ((err = wgb_parse_peer(peers[i], &d->peers[i])) != 0)
+			if ((err = wgb_parse_peer(peers[i], with_secrets,
+			    &d->peers[i])) != 0)
 				return (err);
 	}
 	return (0);
 }
 
 int
-wgb_get(const char *ifname, struct wgb_device **out)
+wgb_get(const char *ifname, int with_secrets, struct wgb_device **out)
 {
 	struct wg_data_io wgd;
-	struct wgb_device *d;
-	nvlist_t *nvl;
 	void *buf = NULL;
 	size_t size = 0;
 	int err, s, tries;
@@ -555,17 +569,32 @@ wgb_get(const char *ifname, struct wgb_device **out)
 		return (err);
 
 	/* The kernel sets wgd_size to the bytes actually copied out. */
-	nvl = wgd.wgd_size <= size ? nvlist_unpack(buf, wgd.wgd_size, 0) : NULL;
+	err = wgd.wgd_size <= size ?
+	    wgb_decode(buf, wgd.wgd_size, with_secrets, out) : EBADMSG;
 	explicit_bzero(buf, size);
 	free(buf);
-	if (nvl == NULL)
-		return (EBADMSG);
+	return (err);
+}
 
+int
+wgb_decode(const void *buf, size_t len, int with_secrets,
+    struct wgb_device **out)
+{
+	struct wgb_device *d;
+	nvlist_t *nvl;
+	int err;
+
+	if (out == NULL)
+		return (EINVAL);
+	*out = NULL;
+	if (buf == NULL || len == 0 ||
+	    (nvl = nvlist_unpack(buf, len, 0)) == NULL)
+		return (EBADMSG);
 	if ((d = calloc(1, sizeof(*d))) == NULL) {
 		wgb_destroy_nvl(nvl);
 		return (ENOMEM);
 	}
-	err = wgb_parse_device(nvl, d);
+	err = wgb_parse_device(nvl, with_secrets, d);
 	wgb_destroy_nvl(nvl);
 	if (err != 0) {
 		wgb_free(d);
@@ -621,10 +650,15 @@ wgb_set_tunfib(const char *ifname, int fib)
 	 * The kernel validates the FIB only via SO_SETFIB on the tunnel's UDP
 	 * sockets, which exist only while the interface is up; a down
 	 * interface would silently store an invalid FIB and fail later at up.
-	 * Apply the same bound (net.fibs) up front so both states agree.
+	 * So check the bound (net.fibs) here, but only for euid 0: the kernel
+	 * checks privilege first, and an unprivileged caller must get its EPERM
+	 * (or ENXIO), not this EINVAL. Jailed root without the FIB privilege
+	 * passes this check and still gets EINVAL for an out-of-range FIB, which
+	 * is harmless.
 	 */
 	len = sizeof(nfibs);
-	if (sysctlbyname("net.fibs", &nfibs, &len, NULL, 0) == 0 &&
+	if (geteuid() == 0 &&
+	    sysctlbyname("net.fibs", &nfibs, &len, NULL, 0) == 0 &&
 	    (fib < 0 || fib >= nfibs))
 		return (EINVAL);
 	memset(&ifr, 0, sizeof(ifr));

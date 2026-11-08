@@ -100,14 +100,20 @@ func TestAddPeerReplaceAndRemoveAIPs(t *testing.T) {
 	if err := d.AddPeer(wireguard.PeerConfig{PublicKey: pub, ReplaceAllowedIPs: true, AllowedIPs: prefixes(t, "10.9.0.0/16", "10.8.0.0/16")}); err != nil {
 		t.Fatal(err)
 	}
-	peers, _ := d.Peers()
+	peers, err := d.Peers()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(peers) != 1 || !slices.Equal(peers[0].AllowedIPs, prefixes(t, "10.8.0.0/16", "10.9.0.0/16")) {
 		t.Fatalf("after replace: %+v", peers)
 	}
 	if err := d.AddPeer(wireguard.PeerConfig{PublicKey: pub, RemoveAllowedIPs: prefixes(t, "10.8.0.0/16")}); err != nil {
 		t.Fatal(err)
 	}
-	peers, _ = d.Peers()
+	peers, err = d.Peers()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(peers) != 1 || !slices.Equal(peers[0].AllowedIPs, prefixes(t, "10.9.0.0/16")) {
 		t.Fatalf("after remove: %+v", peers)
 	}
@@ -124,7 +130,10 @@ func TestRemovePeer(t *testing.T) {
 	if err := d.RemovePeer(p1); err != nil {
 		t.Fatal(err)
 	}
-	peers, _ := d.Peers()
+	peers, err := d.Peers()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(peers) != 1 || peers[0].PublicKey != p2 {
 		t.Fatalf("peers = %+v", peers)
 	}
@@ -144,7 +153,10 @@ func TestReplacePeers(t *testing.T) {
 	if err := d.Configure(wireguard.Config{ReplacePeers: true, Peers: []wireguard.PeerConfig{{PublicKey: p3}}}); err != nil {
 		t.Fatal(err)
 	}
-	peers, _ := d.Peers()
+	peers, err := d.Peers()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(peers) != 1 || peers[0].PublicKey != p3 {
 		t.Fatalf("peers = %+v", peers)
 	}
@@ -247,7 +259,10 @@ func TestIPv4MappedEndpointReadBack(t *testing.T) {
 	if err := d.AddPeer(wireguard.PeerConfig{PublicKey: pubOf(t), Endpoint: &ep}); err != nil {
 		t.Fatal(err)
 	}
-	peers, _ := d.Peers()
+	peers, err := d.Peers()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(peers) != 1 || peers[0].Endpoint != netip.MustParseAddrPort("192.0.2.9:51820") {
 		t.Fatalf("peers = %+v", peers)
 	}
@@ -344,6 +359,10 @@ func TestUnprivilegedHelper(t *testing.T) {
 	}
 	if s, err := nk.Secrets(); !errors.Is(err, wireguard.ErrPermission) {
 		t.Fatalf("Secrets on device without private key = %+v, %v", s, err)
+	}
+	// Out of range, but the kernel's privilege check must come first.
+	if err := d.SetTunnelFIB(4096); !errors.Is(err, wireguard.ErrPermission) {
+		t.Fatalf("SetTunnelFIB(4096) = %v, want ErrPermission", err)
 	}
 	if err := d.Configure(wireguard.Config{UserCookie: ptr(uint32(9))}); !errors.Is(err, wireguard.ErrPermission) {
 		t.Fatalf("Configure = %v", err)

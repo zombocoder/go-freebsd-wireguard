@@ -2,6 +2,7 @@ package unit
 
 import (
 	"errors"
+	"fmt"
 	"syscall"
 	"testing"
 
@@ -57,5 +58,19 @@ func TestOpErrorNoIface(t *testing.T) {
 func TestErrClosedMessage(t *testing.T) {
 	if got := wireguard.ErrClosed.Error(); got != "wireguard: device handle closed" {
 		t.Fatalf("ErrClosed = %q", got)
+	}
+}
+
+func TestOpErrorIsWrappedErrno(t *testing.T) {
+	e := &wireguard.OpError{Op: "set", Iface: "wg0", Err: fmt.Errorf("x: %w", syscall.EPERM)}
+	if !errors.Is(e, wireguard.ErrPermission) {
+		t.Fatal("wrapped EPERM does not match ErrPermission")
+	}
+	if !errors.Is(e, syscall.EPERM) || errors.Is(e, wireguard.ErrNotFound) {
+		t.Fatal("wrapped EPERM mapping wrong")
+	}
+	n := &wireguard.OpError{Op: "open", Iface: "wg0", Err: fmt.Errorf("y: %w", syscall.ENXIO)}
+	if !errors.Is(n, wireguard.ErrNotFound) {
+		t.Fatal("wrapped ENXIO does not match ErrNotFound")
 	}
 }

@@ -7,6 +7,8 @@ WireGuard inside VNET jails lands.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-08
+
 ### Added
 
 - Native management of kernel WireGuard (`if_wg`) interfaces on FreeBSD via
@@ -39,8 +41,35 @@ WireGuard inside VNET jails lands.
 - Native ioctl tests (`WG_E2E=1`) and e2e tests including real handshake and
   traffic between two kernel interfaces.
 
+### Changed
+
+- `Info`, `Peers` and `Stats` read the configuration without secrets: the C
+  bridge validates but never copies the private key or preshared keys, so
+  they are not placed in Go memory even for root. Only `Secrets` reads them.
+- `Config` rejects a public key that appears in more than one peer
+  (`ErrInvalidConfig`, naming both indexes); duplicate prefixes in a peer's
+  `AllowedIPs` or `RemoveAllowedIPs` (after masking) are dropped silently.
+- `examples/site-to-site` parses the remote subnet and gateway once (netip)
+  and requires them to be IPv4.
+
+### Fixed
+
+- A `SIOCGWG` reply with a peer endpoint of a family other than
+  `AF_INET`/`AF_INET6` is reported as malformed (`EBADMSG`) instead of the
+  endpoint being dropped silently.
+- `SetTunnelFIB` with an out-of-range FIB returns the kernel's `EPERM`
+  (`ErrPermission`) to unprivileged callers instead of `EINVAL`; the
+  bridge's `net.fibs` range check now applies to root only.
+- `OpError.Is` maps an errno wrapped inside `Err` (for example
+  `fmt.Errorf("...: %w", syscall.EPERM)`) onto the sentinel errors.
+- `examples/peer`: `-keepalive 0` now disables persistent keepalive; an
+  omitted `-keepalive` leaves it unchanged.
+
 ### Notes
 
 - Requires FreeBSD 14.4 or later (and 15.x); the `if_wg` headers of
   14.1-14.3 lack `WGALLOWEDIP_REMOVE_ME` and the build fails there.
 - Requires go-freebsd-ifc v1.2.0 (new `clone` package).
+
+[Unreleased]: https://github.com/zombocoder/go-freebsd-wireguard/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/zombocoder/go-freebsd-wireguard/releases/tag/v0.1.0

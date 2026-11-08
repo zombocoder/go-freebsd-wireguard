@@ -101,3 +101,18 @@ func TestParseKeyInvalid(t *testing.T) {
 		}
 	}
 }
+
+func TestUnmarshalTextInvalid(t *testing.T) {
+	type s struct{ K wireguard.Key }
+	short := base64.StdEncoding.EncodeToString(make([]byte, 31))
+	for _, in := range []string{`{"K":"not-base64!"}`, `{"K":"` + short + `"}`, `{"K":""}`} {
+		var v s
+		err := json.Unmarshal([]byte(in), &v)
+		if !errors.Is(err, wireguard.ErrInvalidKey) {
+			t.Errorf("json.Unmarshal(%s) err = %v, want ErrInvalidKey", in, err)
+		}
+		if !v.K.IsZero() {
+			t.Errorf("json.Unmarshal(%s) modified the key: %v", in, v.K)
+		}
+	}
+}

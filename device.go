@@ -11,7 +11,9 @@ import (
 // return bare syscall.Errno values where possible so OpError can classify them.
 type backend interface {
 	set(name string, d *native.DeviceData) error
-	get(name string) (*native.DeviceData, error)
+	// get reads the configuration; private and preshared keys are included
+	// only with withSecrets (and only for privileged callers).
+	get(name string, withSecrets bool) (*native.DeviceData, error)
 	setUp(name string, up bool) error
 	setMTU(name string, mtu int) error
 	destroy(name string) error
@@ -38,7 +40,10 @@ func (d *Device) Close() error {
 	return nil
 }
 
-// Destroy removes the interface from the system and closes the handle.
+// Destroy removes the interface from the system and closes the handle. Like
+// the package-level Destroy it refuses an interface that is not (or no
+// longer) wg(4), with the same limitation: the check and the destroy are two
+// kernel calls, so a replacement made between them is not detected.
 func (d *Device) Destroy() error {
 	err := d.do("destroy", func() error { return d.b.destroy(d.name) })
 	if err == nil {
@@ -129,7 +134,7 @@ func (d *Device) set1(p PeerConfig) error {
 func (d *Device) read(op string) (DeviceInfo, error) {
 	var info DeviceInfo
 	err := d.do(op, func() error {
-		nd, err := d.b.get(d.name)
+		nd, err := d.b.get(d.name, false)
 		if err != nil {
 			return err
 		}
@@ -181,7 +186,7 @@ func (d *Device) Stats() ([]PeerStats, error) {
 func (d *Device) Secrets() (Secrets, error) {
 	var s Secrets
 	err := d.do("secrets", func() error {
-		nd, err := d.b.get(d.name)
+		nd, err := d.b.get(d.name, true)
 		if err != nil {
 			return err
 		}

@@ -59,16 +59,26 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// Parsed once with netip; the go-freebsd-ifc route API takes net types.
 	remoteNet, err := netip.ParsePrefix(*remote)
 	if err != nil {
 		log.Fatal(err)
 	}
-	gw := net.ParseIP(*gateway)
-	if gw == nil {
-		log.Fatalf("invalid -gateway %q", *gateway)
+	remoteNet = remoteNet.Masked()
+	gwAddr, err := netip.ParseAddr(*gateway)
+	if err != nil {
+		log.Fatalf("invalid -gateway %q: %v", *gateway, err)
 	}
-	gwAddr, _ := netip.AddrFromSlice(gw)
-	gwPrefix := netip.PrefixFrom(gwAddr.Unmap(), gwAddr.Unmap().BitLen())
+	gwAddr = gwAddr.Unmap()
+	if !remoteNet.Addr().Is4() || !gwAddr.Is4() {
+		log.Fatal("-remote-subnet and -gateway must be IPv4 (the route is added with AddRoute4)")
+	}
+	gwPrefix := netip.PrefixFrom(gwAddr, gwAddr.BitLen())
+	dst := &net.IPNet{
+		IP:   net.IP(remoteNet.Addr().AsSlice()),
+		Mask: net.CIDRMask(remoteNet.Bits(), remoteNet.Addr().BitLen()),
+	}
+	gw := net.IP(gwAddr.AsSlice())
 	local, localNet, err := net.ParseCIDR(*address)
 	if err != nil {
 		log.Fatal(err)
@@ -103,10 +113,6 @@ func main() {
 		fail(err)
 	}
 	if err := dev.Up(); err != nil {
-		fail(err)
-	}
-	_, dst, err := net.ParseCIDR(*remote)
-	if err != nil {
 		fail(err)
 	}
 	if err := route.AddRoute4(dst, gw, *iface); err != nil {

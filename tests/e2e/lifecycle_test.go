@@ -17,7 +17,8 @@ import (
 
 func TestCreateOpenListDestroy(t *testing.T) {
 	skipIfNotRoot(t)
-	const name = "wg4100"
+	// A wgN name is created directly (no clone-and-rename).
+	name := uniqueName("wg")
 	d, err := wireguard.Create(name)
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +43,10 @@ func TestCreateOpenListDestroy(t *testing.T) {
 	if _, err := wireguard.Open(name); !errors.Is(err, wireguard.ErrNotFound) {
 		t.Fatalf("Open after destroy = %v", err)
 	}
-	names, _ = wireguard.List()
+	names, err = wireguard.List()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if slices.Contains(names, name) {
 		t.Fatalf("List still has %s", name)
 	}
@@ -50,7 +54,10 @@ func TestCreateOpenListDestroy(t *testing.T) {
 
 func TestCreateCustomName(t *testing.T) {
 	skipIfNotRoot(t)
-	before, _ := wireguard.List()
+	before, err := wireguard.List()
+	if err != nil {
+		t.Fatal(err)
+	}
 	const name = "vpntest0"
 	d, err := wireguard.Create(name)
 	if err != nil {
@@ -66,7 +73,10 @@ func TestCreateCustomName(t *testing.T) {
 	if _, err := wireguard.Open(name); err != nil {
 		t.Fatal(err)
 	}
-	after, _ := wireguard.List()
+	after, err := wireguard.List()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, n := range after {
 		if n != name && !slices.Contains(before, n) {
 			t.Fatalf("leftover interface %s (before %v, after %v)", n, before, after)
@@ -222,8 +232,9 @@ func ensurePflog(t *testing.T) string {
 		t.Skipf("pflog(4) not available: kldload pflog: %v: %s", err, out)
 	}
 	t.Cleanup(func() {
+		// Best effort: the module may be busy (e.g. pf in use meanwhile).
 		if out, err := exec.Command("kldunload", "pflog").CombinedOutput(); err != nil {
-			t.Errorf("kldunload pflog: %v: %s", err, out)
+			t.Logf("kldunload pflog: %v: %s", err, out)
 		}
 	})
 	if _, err := ifc.Get("pflog0"); err != nil {

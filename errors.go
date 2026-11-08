@@ -5,14 +5,29 @@ import (
 	"syscall"
 )
 
+// Sentinel errors. Test for them with errors.Is; an *OpError also matches
+// ErrNotFound, ErrExists and ErrPermission when it wraps the corresponding
+// errno.
 var (
-	ErrNotFound      = errors.New("wireguard: interface or peer not found")
-	ErrExists        = errors.New("wireguard: already exists")
-	ErrNotWireGuard  = errors.New("wireguard: not a wireguard interface")
-	ErrPermission    = errors.New("wireguard: permission denied")
-	ErrInvalidKey    = errors.New("wireguard: invalid key")
+	// ErrNotFound means the interface does not exist (ENXIO, ENOENT).
+	ErrNotFound = errors.New("wireguard: interface or peer not found")
+	// ErrExists means an interface with the requested name already exists
+	// (EEXIST).
+	ErrExists = errors.New("wireguard: already exists")
+	// ErrNotWireGuard means the interface exists but is not a wg(4)
+	// interface; Open, List and Destroy leave such interfaces alone.
+	ErrNotWireGuard = errors.New("wireguard: not a wireguard interface")
+	// ErrPermission means the caller lacks the privilege for the operation
+	// (EPERM, EACCES), including reading secrets without root.
+	ErrPermission = errors.New("wireguard: permission denied")
+	// ErrInvalidKey means a key could not be parsed: bad base64 or not
+	// KeySize bytes.
+	ErrInvalidKey = errors.New("wireguard: invalid key")
+	// ErrInvalidConfig means a configuration or argument was rejected by the
+	// library before reaching the kernel.
 	ErrInvalidConfig = errors.New("wireguard: invalid configuration")
-	ErrClosed        = errors.New("wireguard: device handle closed")
+	// ErrClosed means the Device handle was closed or destroyed.
+	ErrClosed = errors.New("wireguard: device handle closed")
 )
 
 // OpError describes a failed operation on an interface.
@@ -35,10 +50,11 @@ func (e *OpError) Error() string {
 
 func (e *OpError) Unwrap() error { return e.Err }
 
-// Is maps common errno values onto the package sentinel errors.
+// Is maps common errno values onto the package sentinel errors. The errno may
+// itself be wrapped inside Err.
 func (e *OpError) Is(target error) bool {
-	en, ok := e.Err.(syscall.Errno)
-	if !ok {
+	var en syscall.Errno
+	if !errors.As(e.Err, &en) {
 		return false
 	}
 	switch target {

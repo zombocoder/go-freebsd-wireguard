@@ -35,6 +35,6 @@ type PeerStats struct {
 // Secrets holds the key material of an interface. Reading it requires
 // privileges.
 type Secrets struct {
-	PrivateKey    Key
-	PresharedKeys map[Key]Key // peer public key -> preshared key; zero PSKs omitted
+	PrivateKey    PrivateKey
+	PresharedKeys map[Key]PresharedKey // peer public key -> preshared key; zero PSKs omitted
 }

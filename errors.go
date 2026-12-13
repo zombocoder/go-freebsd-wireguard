@@ -26,6 +26,9 @@ var (
 	// ErrInvalidConfig means a configuration or argument was rejected by the
 	// library before reaching the kernel.
 	ErrInvalidConfig = errors.New("wireguard: invalid configuration")
+	// ErrSecret means a private or preshared key was asked to encode
+	// itself implicitly (MarshalText); call Base64 to do it on purpose.
+	ErrSecret = errors.New("wireguard: secret key not marshaled implicitly")
 	// ErrClosed means the Device handle was closed or destroyed.
 	ErrClosed = errors.New("wireguard: device handle closed")
 )

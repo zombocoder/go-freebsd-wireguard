@@ -164,7 +164,7 @@ func TestReplacePeers(t *testing.T) {
 
 func TestSecrets(t *testing.T) {
 	d := newDevice(t)
-	priv, psk := mustKey(t), mustKey(t)
+	priv, psk := mustKey(t), mustPSK(t)
 	p1, p2 := pubOf(t), pubOf(t)
 	if err := d.Configure(wireguard.Config{PrivateKey: &priv, Peers: []wireguard.PeerConfig{
 		{PublicKey: p1, PresharedKey: &psk}, {PublicKey: p2}}}); err != nil {
@@ -181,12 +181,12 @@ func TestSecrets(t *testing.T) {
 
 func TestClearPresharedKey(t *testing.T) {
 	d := newDevice(t)
-	priv, psk := mustKey(t), mustKey(t)
+	priv, psk := mustKey(t), mustPSK(t)
 	p1 := pubOf(t)
 	if err := d.Configure(wireguard.Config{PrivateKey: &priv, Peers: []wireguard.PeerConfig{{PublicKey: p1, PresharedKey: &psk}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.AddPeer(wireguard.PeerConfig{PublicKey: p1, PresharedKey: &wireguard.Key{}}); err != nil {
+	if err := d.AddPeer(wireguard.PeerConfig{PublicKey: p1, PresharedKey: &wireguard.PresharedKey{}}); err != nil {
 		t.Fatal(err)
 	}
 	s, err := d.Secrets()
@@ -283,7 +283,7 @@ func TestLinkLocalEndpointReadBack(t *testing.T) {
 
 func TestUnprivilegedRead(t *testing.T) {
 	d := newDevice(t)
-	priv, psk := mustKey(t), mustKey(t)
+	priv, psk := mustKey(t), mustPSK(t)
 	if err := d.Configure(wireguard.Config{PrivateKey: &priv, Peers: []wireguard.PeerConfig{{PublicKey: pubOf(t), PresharedKey: &psk}}}); err != nil {
 		t.Fatal(err)
 	}

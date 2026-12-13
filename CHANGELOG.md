@@ -7,6 +7,35 @@ WireGuard inside VNET jails lands.
 
 ## [Unreleased]
 
+### Security
+
+- Private and preshared keys printed themselves: they shared the `Key` type
+  with public keys, so `fmt`, logs and `encoding/json` wrote them in
+  base64 (`fmt.Println(secrets)` showed the private key). They now have
+  their own types, `PrivateKey` and `PresharedKey`, which print
+  `PrivateKey(redacted)` with every `fmt` verb and in `log/slog`, and whose
+  `MarshalText` fails with the new `ErrSecret`. `Base64()` returns the key
+  on purpose.
+
+### Changed (breaking)
+
+- `GeneratePrivateKey` returns `PrivateKey`, `GeneratePresharedKey`
+  returns `PresharedKey`; new `ParsePrivateKey` and `ParsePresharedKey`.
+  `Key` is the public key type only: `Key.PublicKey` moved to
+  `PrivateKey.PublicKey`.
+- `Config.PrivateKey` is `*PrivateKey`, `PeerConfig.PresharedKey` and
+  `ClientPeer.PresharedKey` are `*PresharedKey`,
+  `ClientInterface.PrivateKey` is `PrivateKey`, `Secrets` holds
+  `PrivateKey` and `map[Key]PresharedKey`.
+- `examples/site-to-site` reads the private key from `-key-file` (a file,
+  or `-` for stdin) instead of `-key`, which put it on the command line;
+  `examples/inspect -secrets` reveals keys with `Base64`.
+
+Migration: replace `wireguard.Key` with `wireguard.PrivateKey` or
+`wireguard.PresharedKey` where it holds a secret, `ParseKey` with the
+matching parser for secrets, and `fmt.Sprint(secret)` with
+`secret.Base64()` where the key is meant to be written.
+
 ## [0.1.0] - 2026-11-08
 
 ### Added

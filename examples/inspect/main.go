@@ -38,13 +38,14 @@ func main() {
 		if sec, err = dev.Secrets(); err != nil {
 			log.Fatal(err)
 		}
-		fmt.Printf("  private key: %s\n", sec.PrivateKey)
+		// Revealed on purpose (-secrets); fmt alone would print it redacted.
+		fmt.Printf("  private key: %s\n", sec.PrivateKey.Base64())
 	}
 
 	for _, p := range info.Peers {
 		fmt.Printf("\npeer: %s\n", p.PublicKey)
 		if psk, ok := sec.PresharedKeys[p.PublicKey]; ok {
-			fmt.Printf("  preshared key: %s\n", psk)
+			fmt.Printf("  preshared key: %s\n", psk.Base64())
 		}
 		if p.Endpoint.IsValid() {
 			fmt.Printf("  endpoint: %s\n", p.Endpoint)

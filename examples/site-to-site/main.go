@@ -4,22 +4,28 @@
 // the interface, configures the key, port and one peer, assigns the tunnel
 // address and routes the remote subnet through the tunnel. Run as root.
 //
-//	site-to-site -iface wg0 -key <local private key, base64> -port 51820 \
+//	site-to-site -iface wg0 -key-file /etc/wg0.key -port 51820 \
 //	  -address 10.99.0.1/24 -peer-pubkey <base64> -peer-endpoint 192.0.2.1:51820 \
 //	  -remote-subnet 192.168.20.0/24 -gateway 10.99.0.2
 //
 // The peer's tunnel address (-gateway) is added to the peer's allowed IPs so
 // the next hop itself is reachable through the tunnel.
 //
-// Without -key a new private key is generated and its public key printed.
+// -key-file names a file holding the local private key in base64 (as
+// written by wg genkey; mode 0600), or - for stdin. A key is never taken
+// from the command line, where ps(1) shows it. Without -key-file a new
+// private key is generated and its public key printed.
 package main
 
 import (
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/netip"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/zombocoder/go-freebsd-ifc/ip"
@@ -29,7 +35,7 @@ import (
 
 func main() {
 	iface := flag.String("iface", "wg0", "interface name")
-	keyStr := flag.String("key", "", "local private key (base64); generated if empty")
+	keyFile := flag.String("key-file", "", "file with the local private key in base64, or - for stdin; generated if empty")
 	port := flag.Uint("port", 51820, "UDP listen port")
 	address := flag.String("address", "10.99.0.1/24", "tunnel address of this side (CIDR)")
 	peerPub := flag.String("peer-pubkey", "", "remote public key (base64)")
@@ -41,12 +47,21 @@ func main() {
 		log.Fatalf("-port %d out of range 1..65535", *port)
 	}
 
-	var priv wireguard.Key
+	var priv wireguard.PrivateKey
 	var err error
-	if *keyStr == "" {
+	switch *keyFile {
+	case "":
 		priv, err = wireguard.GeneratePrivateKey()
-	} else {
-		priv, err = wireguard.ParseKey(*keyStr)
+	case "-":
+		var b []byte
+		if b, err = io.ReadAll(io.LimitReader(os.Stdin, 1024)); err == nil {
+			priv, err = wireguard.ParsePrivateKey(strings.TrimSpace(string(b)))
+		}
+	default:
+		var b []byte
+		if b, err = os.ReadFile(*keyFile); err == nil {
+			priv, err = wireguard.ParsePrivateKey(strings.TrimSpace(string(b)))
+		}
 	}
 	if err != nil {
 		log.Fatal(err)

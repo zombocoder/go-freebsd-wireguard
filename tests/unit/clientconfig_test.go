@@ -21,11 +21,18 @@ func mustParseKey(t *testing.T, s string) wireguard.Key {
 
 func validClientConfig(t *testing.T) wireguard.ClientConfig {
 	t.Helper()
-	psk := mustParseKey(t, "Om/2B+2J2GHE/cshYzPDqseYhd0O9GVuDTecaNm+nEY=")
+	psk, err := wireguard.ParsePresharedKey("Om/2B+2J2GHE/cshYzPDqseYhd0O9GVuDTecaNm+nEY=")
+	if err != nil {
+		t.Fatal(err)
+	}
+	priv, err := wireguard.ParsePrivateKey("uHVcCTTEBPbVAgdQ7mxJZiG6lBUm42T+zg5hCu5H+VA=")
+	if err != nil {
+		t.Fatal(err)
+	}
 	ka := time.Duration(0)
 	return wireguard.ClientConfig{
 		Interface: wireguard.ClientInterface{
-			PrivateKey: mustParseKey(t, "uHVcCTTEBPbVAgdQ7mxJZiG6lBUm42T+zg5hCu5H+VA="),
+			PrivateKey: priv,
 			Addresses:  []netip.Prefix{netip.MustParsePrefix("10.8.0.3/24")},
 			DNS:        []netip.Addr{netip.MustParseAddr("1.1.1.1")},
 		},
@@ -119,7 +126,7 @@ func TestClientConfigInvalid(t *testing.T) {
 	ka := 1500 * time.Millisecond
 	big := 65536 * time.Second
 	for name, mutate := range map[string]func(*wireguard.ClientConfig){
-		"zero private key":   func(c *wireguard.ClientConfig) { c.Interface.PrivateKey = wireguard.Key{} },
+		"zero private key":   func(c *wireguard.ClientConfig) { c.Interface.PrivateKey = wireguard.PrivateKey{} },
 		"no peers":           func(c *wireguard.ClientConfig) { c.Peers = nil },
 		"zero peer key":      func(c *wireguard.ClientConfig) { c.Peers[0].PublicKey = wireguard.Key{} },
 		"endpoint no port":   func(c *wireguard.ClientConfig) { c.Peers[0].Endpoint = "192.168.88.50" },

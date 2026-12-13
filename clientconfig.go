@@ -30,6 +30,9 @@ import (
 //	Endpoint = vpn.example.com:51820
 //
 // The file contains the client's private key; treat it as a secret.
+// MarshalText is the one place the library writes key material, because
+// producing that file is its purpose. Printing a ClientConfig with fmt
+// shows the keys redacted.
 type ClientConfig struct {
 	Interface ClientInterface
 	Peers     []ClientPeer
@@ -37,7 +40,7 @@ type ClientConfig struct {
 
 // ClientInterface is the [Interface] section of a ClientConfig.
 type ClientInterface struct {
-	PrivateKey Key
+	PrivateKey PrivateKey
 	Addresses  []netip.Prefix // "Address"; the host part is kept (10.8.0.2/24)
 	DNS        []netip.Addr   // DNS servers; no IPv6 zone
 	DNSSearch  []string       // search domains, written after the servers on the DNS line
@@ -48,7 +51,7 @@ type ClientInterface struct {
 // ClientPeer is a [Peer] section of a ClientConfig, usually the server.
 type ClientPeer struct {
 	PublicKey           Key
-	PresharedKey        *Key           // nil = not written
+	PresharedKey        *PresharedKey  // nil = not written
 	AllowedIPs          []netip.Prefix // networks; host bits are cleared (10.8.0.7/24 -> 10.8.0.0/24)
 	Endpoint            string         // "host:port"; host may be a DNS name or an IP ("[::1]:51820")
 	PersistentKeepalive *time.Duration // whole seconds, 0..65535; nil = not written, 0 = "0"
@@ -69,7 +72,7 @@ func (c ClientConfig) MarshalText() ([]byte, error) {
 
 	var b bytes.Buffer
 	b.WriteString("[Interface]\n")
-	fmt.Fprintf(&b, "PrivateKey = %s\n", c.Interface.PrivateKey)
+	fmt.Fprintf(&b, "PrivateKey = %s\n", c.Interface.PrivateKey.Base64())
 
 	addrs := make([]string, 0, len(c.Interface.Addresses))
 	for i, p := range c.Interface.Addresses {
@@ -152,7 +155,7 @@ func writePeer(b *bytes.Buffer, p ClientPeer) error {
 	b.WriteString("\n[Peer]\n")
 	fmt.Fprintf(b, "PublicKey = %s\n", p.PublicKey)
 	if p.PresharedKey != nil {
-		fmt.Fprintf(b, "PresharedKey = %s\n", *p.PresharedKey)
+		fmt.Fprintf(b, "PresharedKey = %s\n", p.PresharedKey.Base64())
 	}
 	writeList(b, "AllowedIPs", allowed)
 	if keepalive != "" {

@@ -10,7 +10,7 @@ import (
 
 // Config is a partial device configuration. Nil fields are left unchanged.
 type Config struct {
-	PrivateKey   *Key
+	PrivateKey   *PrivateKey
 	ListenPort   *uint16
 	UserCookie   *uint32
 	ReplacePeers bool // remove all peers not listed in Peers
@@ -23,7 +23,7 @@ type PeerConfig struct {
 	PublicKey Key
 	// Remove deletes the peer; no other field may be set.
 	Remove       bool
-	PresharedKey *Key
+	PresharedKey *PresharedKey
 	// Endpoint is the peer's UDP address. An IPv4-mapped IPv6 address is
 	// sent as plain IPv4; an IPv6 zone (fe80::1%em0) is kept and sent as the
 	// scope id, so link-local endpoints work.

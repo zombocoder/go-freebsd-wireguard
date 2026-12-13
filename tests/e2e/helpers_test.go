@@ -61,9 +61,18 @@ func newDevice(t *testing.T) *wireguard.Device {
 	return d
 }
 
-func mustKey(t *testing.T) wireguard.Key {
+func mustKey(t *testing.T) wireguard.PrivateKey {
 	t.Helper()
 	k, err := wireguard.GeneratePrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+func mustPSK(t *testing.T) wireguard.PresharedKey {
+	t.Helper()
+	k, err := wireguard.GeneratePresharedKey()
 	if err != nil {
 		t.Fatal(err)
 	}

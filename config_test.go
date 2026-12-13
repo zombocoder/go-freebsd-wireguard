@@ -107,7 +107,7 @@ func TestRejects(t *testing.T) {
 		"invalid rm":    {PublicKey: testKey(1), RemoveAllowedIPs: []netip.Prefix{{}}},
 		"add and rm":    {PublicKey: testKey(1), AllowedIPs: []netip.Prefix{pfx("10.0.0.0/24")}, RemoveAllowedIPs: []netip.Prefix{pfx("10.0.0.7/24")}},
 		"remove+ips":    {PublicKey: testKey(1), Remove: true, AllowedIPs: []netip.Prefix{pfx("10.0.0.0/24")}},
-		"remove+psk":    {PublicKey: testKey(1), Remove: true, PresharedKey: ptr(testKey(2))},
+		"remove+psk":    {PublicKey: testKey(1), Remove: true, PresharedKey: ptr(PresharedKey(testKey(2)))},
 		"remove+replac": {PublicKey: testKey(1), Remove: true, ReplaceAllowedIPs: true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -138,9 +138,9 @@ func TestRemoveAllowedIPsFlag(t *testing.T) {
 }
 
 func TestConfigToNative(t *testing.T) {
-	priv := testKey(7)
+	priv := PrivateKey(testKey(7))
 	c := Config{PrivateKey: &priv, ListenPort: ptr(uint16(51820)), UserCookie: ptr(uint32(9)), ReplacePeers: true,
-		Peers: []PeerConfig{{PublicKey: testKey(1), PresharedKey: ptr(testKey(2))}}}
+		Peers: []PeerConfig{{PublicKey: testKey(1), PresharedKey: ptr(PresharedKey(testKey(2)))}}}
 	d, err := c.toNative()
 	if err != nil {
 		t.Fatal(err)
@@ -194,10 +194,10 @@ func TestInfoDropsSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.PrivateKey != testKey(7) {
+	if s.PrivateKey != PrivateKey(testKey(7)) {
 		t.Error("private key not returned")
 	}
-	if len(s.PresharedKeys) != 1 || s.PresharedKeys[testKey(1)] != testKey(2) {
+	if len(s.PresharedKeys) != 1 || s.PresharedKeys[testKey(1)] != PresharedKey(testKey(2)) {
 		t.Errorf("psks: %v", s.PresharedKeys)
 	}
 	if _, ok := s.PresharedKeys[testKey(3)]; ok {

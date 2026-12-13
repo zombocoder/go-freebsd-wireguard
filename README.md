@@ -137,8 +137,28 @@ s, err := dev.Secrets() // root only
 if errors.Is(err, wireguard.ErrPermission) {
     // not privileged
 }
-fmt.Println(s.PrivateKey, s.PresharedKeys[peerPub])
+fmt.Println(s.PrivateKey)                       // PrivateKey(redacted)
+reveal := s.PrivateKey.Base64()                 // the base64 key, on purpose
+_ = s.PresharedKeys[peerPub].Base64()
 ```
+
+### Keys and secrets
+
+Public keys (`Key`) print and marshal as base64. Private and preshared keys
+have their own types, `PrivateKey` and `PresharedKey`, that never print
+themselves:
+
+- `fmt` with any verb (`%v %s %x %d %#v`, inside structs, maps and
+  pointers), `String` and `log/slog` show `PrivateKey(redacted)`;
+- `MarshalText`, and so `encoding/json` and similar encoders, fail with
+  `ErrSecret` instead of writing the key;
+- `Base64()` is the one explicit way to get the key as text, and
+  `ClientConfig.MarshalText` uses it because writing the client's key is
+  that file's purpose.
+
+Parsing (`ParsePrivateKey`, `ParsePresharedKey`, `UnmarshalText`) works as
+before, and parse errors never contain the input. `Equal` compares in
+constant time.
 
 ### Destroy
 
@@ -181,13 +201,13 @@ break a line of the file) returns `ErrInvalidConfig`. The output contains the cl
 
 | Area | Functions |
 |---|---|
-| Keys | `GeneratePrivateKey`, `GeneratePresharedKey`, `ParseKey`, `Key.PublicKey`, `Key.String`, `Key.IsZero` (also `encoding.TextMarshaler`/`TextUnmarshaler`) |
+| Keys | `Key` (public): `ParseKey`, `String`, `IsZero`, text marshalling. `PrivateKey`: `GeneratePrivateKey`, `ParsePrivateKey`, `PublicKey`, `Base64`, `Equal`, `IsZero`. `PresharedKey`: `GeneratePresharedKey`, `ParsePresharedKey`, `Base64`, `Equal`, `IsZero`. Secret types print redacted and refuse `MarshalText` |
 | Lifecycle | `Create`, `Open`, `List`, `Destroy`, `Device.Name`, `Device.Close`, `Device.Destroy` |
 | Write | `Device.Configure(Config)`, `Device.AddPeer(PeerConfig)`, `Device.RemovePeer(Key)` |
 | Read | `Device.Info() DeviceInfo`, `Device.Peers() []Peer`, `Device.Stats() []PeerStats` |
 | Secrets | `Device.Secrets() Secrets` |
 | Interface | `Device.Up`, `Down`, `SetMTU`, `SetTunnelFIB`, `TunnelFIB` |
-| Errors | `ErrNotFound`, `ErrExists`, `ErrNotWireGuard`, `ErrPermission`, `ErrInvalidKey`, `ErrInvalidConfig`, `ErrClosed`, `*OpError` |
+| Errors | `ErrNotFound`, `ErrExists`, `ErrNotWireGuard`, `ErrPermission`, `ErrInvalidKey`, `ErrInvalidConfig`, `ErrSecret`, `ErrClosed`, `*OpError` |
 
 A `Device` holds no kernel resources: every operation addresses the interface
 by name, so it is safe for concurrent use. `Close` only marks the handle
@@ -223,7 +243,8 @@ if errors.As(err, &opErr) {
 | `Secrets` | yes; otherwise `ErrPermission` |
 | `Create`, `Destroy`, `Configure`, `AddPeer`, `RemovePeer`, `Up`, `Down`, `SetMTU`, `SetTunnelFIB` | yes |
 
-Private and preshared keys are only returned by `Secrets`.
+Private and preshared keys are only returned by `Secrets`, as `PrivateKey`
+and `PresharedKey` values that print redacted.
 
 ## Examples
 

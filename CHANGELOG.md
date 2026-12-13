@@ -7,6 +7,8 @@ WireGuard inside VNET jails lands.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-13
+
 ### Security
 
 - Private and preshared keys printed themselves: they shared the `Key` type
@@ -100,5 +102,6 @@ matching parser for secrets, and `fmt.Sprint(secret)` with
   14.1-14.3 lack `WGALLOWEDIP_REMOVE_ME` and the build fails there.
 - Requires go-freebsd-ifc v1.2.0 (new `clone` package).
 
-[Unreleased]: https://github.com/zombocoder/go-freebsd-wireguard/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/zombocoder/go-freebsd-wireguard/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/zombocoder/go-freebsd-wireguard/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/zombocoder/go-freebsd-wireguard/releases/tag/v0.1.0

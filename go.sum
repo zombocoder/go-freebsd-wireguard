@@ -2,5 +2,5 @@ github.com/zombocoder/go-freebsd-ifc v1.2.0 h1:8dJbXuI+lXYSqFJ67BpfKzrO2mkKBanXn
 github.com/zombocoder/go-freebsd-ifc v1.2.0/go.mod h1:d57Ode6uQKV+FYn2e6CCQhKV5CGYjCS7Zq+9c3XWDRg=
 github.com/zombocoder/go-freebsd-jail v1.1.0 h1:w6/y4YxFDodYAcTSOFUU03KRSb30yZAuuUJdKw+69Jg=
 github.com/zombocoder/go-freebsd-jail v1.1.0/go.mod h1:P61oWnASkSfbNWIpVmmqOdhbuj32M7Qc7Ul/ul4FZuI=
-golang.org/x/crypto v0.40.0 h1:r4x+VvoG5Fm+eJcxMaY8CQM7Lb0l1lsmjGBQ6s8BfKM=
-golang.org/x/crypto v0.40.0/go.mod h1:Qr1vMER5WyS2dfPHAlsOj01wgLbsyWtFn/aY+5+ZdxY=
+golang.org/x/crypto v0.62.0 h1:fnfBGeDTM7ALeYoo88VbAksoKfWscObCOiUvImAbwZo=
+golang.org/x/crypto v0.62.0/go.mod h1:qywgRrkk8CUzHAezvsBJWGQjrBXHTAgebh8POubonFg=
